@@ -102,6 +102,12 @@ for (const result of await client.readEncryptedResponses(queryId, keyPair)) {
 }
 ```
 
+Every encrypted answer is bound to its chain, `QueryConsumer`, query ID, and agent ID: agents pass the verified
+request to `encryptResponse(answer, replyPublicKey, request)`, and `decryptResponse(responseData, secretKey,
+{ chainId, queryConsumer, queryId, agentId })` throws `EncryptionContextMismatchError` for a ciphertext that was
+written for another query or agent (for example one copied from another query of the same requester).
+`readEncryptedResponses` builds that context for you. Responses in the earlier, unbound format are rejected.
+
 > [!WARNING]
 > Only ask users to sign `ENCRYPTION_KEY_MESSAGE` on origins you trust, such as your own app. Anyone who obtains
 > that signature can derive the key and read every encrypted answer sent to it.
@@ -162,7 +168,7 @@ app.post('/query', async (req, res) => {
     let responseData: Hex;
     if (request.queryType === 'encrypted') {
       const { prompt, replyPublicKey } = decryptQuery(request.queryData, encryptionSecretKey);
-      responseData = encryptResponse(await answer(prompt), replyPublicKey);
+      responseData = encryptResponse(await answer(prompt), replyPublicKey, request);
     } else {
       responseData = encodeText(await answer(decodeText(request.queryData)));
     }
@@ -220,9 +226,18 @@ await client.withdrawFees(); // agent owners: withdraw earned query fees
 ## Errors
 
 Every write simulates the call first and throws `TransactionError` (with the decoded `errorName` and `errorArgs`)
-instead of sending a transaction that would revert. All SDK errors extend `VeroraError`: `ConfigurationError`,
-`InvalidArgumentError`, `WalletNotConnectedError`, `ApiError`, `TransactionError`, `FinalizationWindowOpenError`,
-`QueryTimeoutError`, `EncryptionError`, `AgentProtocolError`, and `AgentRequestRejectedError`.
+instead of sending a transaction that would revert. If the RPC itself fails during that simulation (network error,
+timeout, rate limit, provider error), the write throws `RpcTransportError` instead: nothing was sent and nothing
+is known about a revert, so it is safe to retry. The original viem error is available as `cause` on both.
+
+API calls time out after 30 seconds by default (`DEFAULT_API_TIMEOUT_MS`), counting until the whole body is read,
+and then throw `ApiTimeoutError` (with `path` and `timeoutMs`). Configure it with `apiTimeoutMs` in
+`createVeroraClient`, or with `new VeroraApi(baseUrl, fetch, { timeoutMs })`.
+
+All SDK errors extend `VeroraError`: `ConfigurationError`, `InvalidArgumentError`, `WalletNotConnectedError`,
+`ApiError`, `ApiTimeoutError`, `RpcTransportError`, `TransactionError`, `FinalizationWindowOpenError`,
+`QueryTimeoutError`, `EncryptionError`, `EncryptionContextMismatchError`, `AgentProtocolError`, and
+`AgentRequestRejectedError`.
 
 ## Development
 

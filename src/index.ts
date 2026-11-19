@@ -17,8 +17,9 @@ export type {
   EncryptedResponseResult,
 } from './client';
 
-export { VeroraApi } from './api';
+export { VeroraApi, DEFAULT_API_TIMEOUT_MS } from './api';
 export type {
+  VeroraApiOptions,
   Paginated,
   AgentMetadata,
   ApiAgent,
@@ -39,6 +40,7 @@ export type { VeroraContracts, DeploymentManifest } from './deployment';
 
 export {
   ENCRYPTION_KEY_MESSAGE,
+  ENCRYPTED_RESPONSE_VERSION,
   deriveEncryptionKeyPair,
   generateEncryptionKeyPair,
   encryptQuery,
@@ -51,7 +53,7 @@ export {
   toBase64,
   fromBase64,
 } from './encryption';
-export type { EncryptionKeyPair, EncryptedMessage, EncryptedQuery } from './encryption';
+export type { EncryptionKeyPair, EncryptedMessage, EncryptedQuery, EncryptedResponse, ResponseContext } from './encryption';
 
 export {
   AGENT_PROTOCOL_VERSION,
@@ -73,10 +75,13 @@ export {
   InvalidArgumentError,
   WalletNotConnectedError,
   ApiError,
+  ApiTimeoutError,
+  RpcTransportError,
   TransactionError,
   FinalizationWindowOpenError,
   QueryTimeoutError,
   EncryptionError,
+  EncryptionContextMismatchError,
   AgentProtocolError,
   AgentRequestRejectedError,
 } from './errors';

@@ -1,20 +1,39 @@
 import nacl from 'tweetnacl';
-import { hexToBytes, sha256, toHex, type Hex } from 'viem';
-import { EncryptionError } from './errors';
+import { encodeAbiParameters, hexToBytes, isAddress, isHex, sha256, stringToBytes, toHex, type Address, type Hex } from 'viem';
+import { EncryptionContextMismatchError, EncryptionError } from './errors';
 
 /**
  * End-to-end encryption for Verora queries (X25519 + XSalsa20-Poly1305 via tweetnacl).
  *
  * Wire format (UTF-8 JSON stored as the query/response bytes on-chain):
  * - encrypted query:    { ciphertext, nonce, ephemeralPublicKey, replyPublicKey }
- * - encrypted response: { ciphertext, nonce, ephemeralPublicKey }
- * All fields are base64. Every message uses a fresh ephemeral sender key. `replyPublicKey` is the
+ * - encrypted response: { version: 2, context, ciphertext, nonce, ephemeralPublicKey }
+ * Binary fields are base64. Every message uses a fresh ephemeral sender key. `replyPublicKey` is the
  * requester's long-lived encryption key that the agent encrypts its response to.
+ *
+ * Responses are bound to the exact answer slot they were written for: chain ID, QueryConsumer, query ID,
+ * and agent ID. XSalsa20-Poly1305 has no associated-data input, so the binding goes into the key:
+ *
+ *   contextDigest = sha256("Verora encrypted response v2" || abi.encode(chainId, queryConsumer, queryId, agentId))
+ *   key           = sha512(x25519+hsalsa20 shared key || contextDigest)[0..32]   (nacl.box.before, nacl.hash)
+ *   ciphertext    = secretbox(answer, nonce, key)
+ *
+ * A ciphertext copied into another query or submitted by another agent therefore never authenticates. The
+ * `context` field carries `contextDigest` in the clear only so a mismatch can be reported precisely; it is
+ * public information and the binding does not rely on it.
  */
 
 /** Message a wallet signs to derive its encryption key. Must stay identical across app, SDK, and agents. */
 export const ENCRYPTION_KEY_MESSAGE =
   'Verora encryption key v1\n\nSign to unlock end-to-end encrypted queries. This does not send a transaction or cost gas.';
+
+/** Version of the encrypted response format; only this version is produced and accepted */
+export const ENCRYPTED_RESPONSE_VERSION = 2;
+
+/** Domain separator of the response context digest. Part of the wire format. */
+const RESPONSE_CONTEXT_DOMAIN = 'Verora encrypted response v2';
+
+const CONTEXT_DIGEST_BYTES = 32;
 
 export interface EncryptionKeyPair {
   publicKey: string;
@@ -29,6 +48,23 @@ export interface EncryptedMessage {
 
 export interface EncryptedQuery extends EncryptedMessage {
   replyPublicKey: string;
+}
+
+export interface EncryptedResponse extends EncryptedMessage {
+  version: typeof ENCRYPTED_RESPONSE_VERSION;
+  /** base64 `contextDigest` of the slot the response was encrypted for */
+  context: string;
+}
+
+/**
+ * The answer slot an encrypted response belongs to. An `AgentQueryRequest` already has these fields, so an
+ * agent passes its (verified) request as is.
+ */
+export interface ResponseContext {
+  chainId: number;
+  queryConsumer: Address;
+  queryId: Hex;
+  agentId: Hex;
 }
 
 export function toBase64(bytes: Uint8Array): string {
@@ -76,6 +112,43 @@ export function generateEncryptionKeyPair(): EncryptionKeyPair {
   return { publicKey: toBase64(keyPair.publicKey), secretKey: keyPair.secretKey };
 }
 
+const isBytes32 = (value: unknown): value is Hex => typeof value === 'string' && isHex(value, { strict: true }) && value.length === 66;
+
+/** `sha256(domain || abi.encode(chainId, queryConsumer, queryId, agentId))` of a validated context */
+function responseContextDigest(context: ResponseContext): Uint8Array {
+  if (typeof context !== 'object' || context === null) throw new EncryptionError('Invalid response context');
+  const { chainId, queryConsumer, queryId, agentId } = context;
+  if (typeof chainId !== 'number' || !Number.isSafeInteger(chainId) || chainId <= 0) throw new EncryptionError('Invalid response context: chainId');
+  if (typeof queryConsumer !== 'string' || !isAddress(queryConsumer, { strict: false })) {
+    throw new EncryptionError('Invalid response context: queryConsumer');
+  }
+  if (!isBytes32(queryId)) throw new EncryptionError('Invalid response context: queryId');
+  if (!isBytes32(agentId)) throw new EncryptionError('Invalid response context: agentId');
+
+  const encoded = encodeAbiParameters(
+    [{ type: 'uint256' }, { type: 'address' }, { type: 'bytes32' }, { type: 'bytes32' }],
+    [BigInt(chainId), queryConsumer, queryId, agentId],
+  );
+  const domain = stringToBytes(RESPONSE_CONTEXT_DOMAIN);
+  const body = hexToBytes(encoded);
+  const input = new Uint8Array(domain.length + body.length);
+  input.set(domain);
+  input.set(body, domain.length);
+  return sha256(input, 'bytes');
+}
+
+/** Secretbox key of a response: the box shared key, bound to the context digest */
+function responseKey(sharedKey: Uint8Array, contextDigest: Uint8Array): Uint8Array {
+  const input = new Uint8Array(sharedKey.length + contextDigest.length);
+  input.set(sharedKey);
+  input.set(contextDigest, sharedKey.length);
+  return nacl.hash(input).slice(0, nacl.secretbox.keyLength);
+}
+
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  return toHex(a) === toHex(b);
+}
+
 function seal(plaintext: string, recipientPublicKey: string): EncryptedMessage {
   if (!isValidPublicKey(recipientPublicKey)) throw new EncryptionError('Invalid recipient public key');
   const ephemeral = nacl.box.keyPair();
@@ -91,7 +164,7 @@ interface SealedBox {
   ephemeralPublicKey: Uint8Array;
 }
 
-function decodeField(record: ReadonlyMap<string, unknown>, field: keyof EncryptedQuery, expectedLength?: number): Uint8Array {
+function decodeField(record: ReadonlyMap<string, unknown>, field: keyof EncryptedQuery | keyof EncryptedResponse, expectedLength?: number): Uint8Array {
   const value = record.get(field);
   if (typeof value !== 'string') throw new EncryptionError(`Encrypted message has no ${field}`);
   const bytes = fromBase64(value);
@@ -101,6 +174,7 @@ function decodeField(record: ReadonlyMap<string, unknown>, field: keyof Encrypte
 
 function toSealedBox(record: ReadonlyMap<string, unknown>): SealedBox {
   const ciphertext = decodeField(record, 'ciphertext');
+  // box and secretbox share the 16-byte Poly1305 overhead
   if (ciphertext.length < nacl.box.overheadLength) throw new EncryptionError('Encrypted message has an invalid ciphertext');
   return {
     ciphertext,
@@ -109,8 +183,12 @@ function toSealedBox(record: ReadonlyMap<string, unknown>): SealedBox {
   };
 }
 
-function open(box: SealedBox, secretKey: Uint8Array): string {
+function assertSecretKey(secretKey: Uint8Array): void {
   if (!(secretKey instanceof Uint8Array) || secretKey.length !== nacl.box.secretKeyLength) throw new EncryptionError('Invalid secret key');
+}
+
+function open(box: SealedBox, secretKey: Uint8Array): string {
+  assertSecretKey(secretKey);
   const plaintext = nacl.box.open(box.ciphertext, box.nonce, box.ephemeralPublicKey, secretKey);
   if (!plaintext) throw new EncryptionError('Decryption failed: wrong key or tampered ciphertext');
   return new TextDecoder().decode(plaintext);
@@ -150,9 +228,28 @@ export function encryptQuery(prompt: string, agentPublicKey: string, replyPublic
   });
 }
 
-/** Requester side: decrypts an agent's response bytes. Throws `EncryptionError` on any malformed or foreign payload. */
-export function decryptResponse(responseData: Hex, secretKey: Uint8Array): string {
-  return guard(() => open(toSealedBox(parseMessage(responseData)), secretKey));
+/**
+ * Requester side: decrypts an agent's response to the query and agent in `context`. Throws
+ * `EncryptionContextMismatchError` when the response was encrypted for another slot (for example a
+ * ciphertext copied from another query) and `EncryptionError` on any other malformed, unsupported, or
+ * foreign payload.
+ */
+export function decryptResponse(responseData: Hex, secretKey: Uint8Array, context: ResponseContext): string {
+  return guard(() => {
+    const record = parseMessage(responseData);
+    if (record.get('version') !== ENCRYPTED_RESPONSE_VERSION) {
+      throw new EncryptionError(`Encrypted response is not in the supported format (version ${ENCRYPTED_RESPONSE_VERSION}, bound to its query and agent)`);
+    }
+    const contextDigest = responseContextDigest(context);
+    if (!sameBytes(decodeField(record, 'context', CONTEXT_DIGEST_BYTES), contextDigest)) throw new EncryptionContextMismatchError();
+
+    const box = toSealedBox(record);
+    assertSecretKey(secretKey);
+    const key = responseKey(nacl.box.before(box.ephemeralPublicKey, secretKey), contextDigest);
+    const plaintext = nacl.secretbox.open(box.ciphertext, box.nonce, key);
+    if (!plaintext) throw new EncryptionError('Decryption failed: wrong key or tampered ciphertext');
+    return new TextDecoder().decode(plaintext);
+  });
 }
 
 /** Agent side: decrypts an encrypted query and returns the prompt plus the key to answer to */
@@ -167,9 +264,27 @@ export function decryptQuery(queryData: Hex, agentSecretKey: Uint8Array): { prom
   });
 }
 
-/** Agent side: encrypts a response for the requester; the result is the agent's `responseData` */
-export function encryptResponse(response: string, replyPublicKey: string): Hex {
-  return guard(() => encodeJson(seal(response, replyPublicKey)));
+/**
+ * Agent side: encrypts a response for the requester, bound to the query and agent it answers; the result
+ * is the agent's `responseData`. Pass the request verified with `verifyAgentQueryRequest` as `context`.
+ */
+export function encryptResponse(response: string, replyPublicKey: string, context: ResponseContext): Hex {
+  return guard(() => {
+    if (!isValidPublicKey(replyPublicKey)) throw new EncryptionError('Invalid recipient public key');
+    const contextDigest = responseContextDigest(context);
+    const ephemeral = nacl.box.keyPair();
+    const nonce = nacl.randomBytes(nacl.secretbox.nonceLength);
+    const key = responseKey(nacl.box.before(fromBase64(replyPublicKey), ephemeral.secretKey), contextDigest);
+    const ciphertext = nacl.secretbox(new TextEncoder().encode(response), nonce, key);
+    const sealed: EncryptedResponse = {
+      version: ENCRYPTED_RESPONSE_VERSION,
+      context: toBase64(contextDigest),
+      ciphertext: toBase64(ciphertext),
+      nonce: toBase64(nonce),
+      ephemeralPublicKey: toBase64(ephemeral.publicKey),
+    };
+    return encodeJson(sealed);
+  });
 }
 
 /** Plaintext helpers for non-encrypted queries */

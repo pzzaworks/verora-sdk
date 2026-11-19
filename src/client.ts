@@ -1,5 +1,14 @@
 import {
   BaseError,
+  ContractFunctionRevertedError,
+  ExecutionRevertedError,
+  HttpRequestError,
+  InternalRpcError,
+  LimitExceededRpcError,
+  ResourceUnavailableRpcError,
+  SocketClosedError,
+  TimeoutError,
+  WebSocketRequestError,
   decodeErrorResult,
   encodeFunctionData,
   isHex,
@@ -23,6 +32,7 @@ import {
   FinalizationWindowOpenError,
   InvalidArgumentError,
   QueryTimeoutError,
+  RpcTransportError,
   TransactionError,
   WalletNotConnectedError,
 } from './errors';
@@ -40,6 +50,8 @@ export interface VeroraClientConfig {
   contracts: VeroraContracts;
   /** Verora API base URL, enables `client.api` */
   apiUrl?: string;
+  /** Per-request timeout of `client.api` in milliseconds (default `DEFAULT_API_TIMEOUT_MS`, 30 s) */
+  apiTimeoutMs?: number;
 }
 
 export interface RegisterAgentParams {
@@ -132,7 +144,7 @@ export class VeroraClient {
     this.publicClient = config.publicClient;
     this.walletClient = config.walletClient;
     this.contracts = assertContracts(config.contracts);
-    this.apiClient = config.apiUrl ? new VeroraApi(config.apiUrl) : undefined;
+    this.apiClient = config.apiUrl ? new VeroraApi(config.apiUrl, undefined, { timeoutMs: config.apiTimeoutMs }) : undefined;
   }
 
   /** REST API client; requires `apiUrl` */
@@ -282,14 +294,19 @@ export class VeroraClient {
   }
 
   /**
-   * Decrypts every response of an encrypted query with the requester key. Each entry reports its own
-   * outcome, so one malformed or foreign response never hides the others.
+   * Decrypts every response of an encrypted query with the requester key. Each response must be bound to
+   * this chain, QueryConsumer, query, and the agent that submitted it; one copied from another query fails
+   * with `EncryptionContextMismatchError`. Each entry reports its own outcome, so one malformed or foreign
+   * response never hides the others.
    */
   async readEncryptedResponses(queryId: Hex, keyPair: EncryptionKeyPair): Promise<EncryptedResponseResult[]> {
     const responses = await this.getResponses(queryId);
+    const chainId = this.publicClient.chain.id;
+    const { queryConsumer } = this.contracts;
     return responses.map((response): EncryptedResponseResult => {
       try {
-        return { agentId: response.agentId, ok: true, text: decryptResponse(response.responseData, keyPair.secretKey) };
+        const text = decryptResponse(response.responseData, keyPair.secretKey, { chainId, queryConsumer, queryId, agentId: response.agentId });
+        return { agentId: response.agentId, ok: true, text };
       } catch (error) {
         const failure = error instanceof EncryptionError ? error : new EncryptionError('Failed to decrypt response');
         return { agentId: response.agentId, ok: false, error: failure };
@@ -420,7 +437,11 @@ export class VeroraClient {
                                 INTERNAL
   //////////////////////////////////////////////////////////////*/
 
-  /** Simulates, sends, and waits for a write; throws on revert */
+  /**
+   * Simulates, sends, and waits for a write. A failed simulation throws `TransactionError` when the call
+   * would revert (or cannot be sent, e.g. insufficient funds) and `RpcTransportError` when the RPC itself
+   * failed; in both cases nothing was sent.
+   */
   private async write(to: Address, data: Hex, value?: bigint): Promise<TransactionReceipt> {
     if (!this.walletClient) throw new WalletNotConnectedError();
     const { account } = this.walletClient;
@@ -429,8 +450,7 @@ export class VeroraClient {
       await this.publicClient.call({ account, to, data, value });
       gas = await this.publicClient.estimateGas({ account, to, data, value });
     } catch (error) {
-      const revert = decodeRevert(error);
-      throw new TransactionError(`Transaction would revert: ${revert.reason}`, revert.errorName, revert.errorArgs);
+      throw simulationError(error);
     }
     const hash = await this.walletClient.sendTransaction({ account, to, data, value, gas: withGasBuffer(gas), chain: this.walletClient.chain });
     const receipt = await this.publicClient.waitForTransactionReceipt({ hash });
@@ -441,6 +461,38 @@ export class VeroraClient {
 
 export function createVeroraClient(config: VeroraClientConfig): VeroraClient {
   return new VeroraClient(config);
+}
+
+/**
+ * viem errors that mean the RPC did not give an answer about the call itself: the request never completed,
+ * timed out, was rate limited, or the provider failed internally
+ */
+const TRANSPORT_ERRORS = [
+  HttpRequestError,
+  TimeoutError,
+  WebSocketRequestError,
+  SocketClosedError,
+  LimitExceededRpcError,
+  ResourceUnavailableRpcError,
+  InternalRpcError,
+] as const;
+
+/** Classifies a failed simulation (`eth_call` / `eth_estimateGas`): revert, RPC failure, or another rejection */
+function simulationError(error: unknown): TransactionError | RpcTransportError {
+  const revert = decodeRevert(error);
+  if (error instanceof BaseError) {
+    // A revert is checked first: nodes report some reverts through generic RPC error codes
+    const reverted =
+      revert.errorName !== undefined ||
+      error.walk((cause) => cause instanceof ExecutionRevertedError || cause instanceof ContractFunctionRevertedError) !== null;
+    if (reverted) return new TransactionError(`Transaction would revert: ${revert.reason}`, revert.errorName, revert.errorArgs, { cause: error });
+
+    const transport = error.walk((cause) => TRANSPORT_ERRORS.some((type) => cause instanceof type));
+    if (transport !== null) {
+      return new RpcTransportError(`RPC request failed while simulating the transaction, nothing was sent: ${error.shortMessage}`, { cause: error });
+    }
+  }
+  return new TransactionError(`Transaction simulation failed: ${revert.reason}`, undefined, undefined, { cause: error });
 }
 
 const knownAbis = [queryConsumerAbi, agentRegistryAbi, stakingPoolAbi, paymentRouterAbi, reputationManagerAbi];

@@ -1,7 +1,7 @@
 /** Base class for every error thrown by the SDK */
 export class VeroraError extends Error {
-  constructor(message: string) {
-    super(message);
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
     this.name = new.target.name;
   }
 }
@@ -29,8 +29,26 @@ export class ApiError extends VeroraError {
   }
 }
 
+/** A Verora API request did not complete (response and body) within the configured timeout */
+export class ApiTimeoutError extends VeroraError {
+  constructor(
+    readonly path: string,
+    readonly timeoutMs: number,
+  ) {
+    super(`Verora API request to ${path} timed out after ${timeoutMs} ms`);
+  }
+}
+
 /**
- * A transaction would revert, was mined but reverted, or an expected event was missing.
+ * The RPC could not be reached or failed to answer (network error, timeout, rate limit, provider error) while
+ * a write was being simulated. Nothing was sent, and nothing is known about whether the call would revert:
+ * retrying later is safe. The underlying viem error is the `cause`.
+ */
+export class RpcTransportError extends VeroraError {}
+
+/**
+ * A transaction would revert, could not be simulated for another reason than the RPC failing (for example
+ * insufficient funds), was mined but reverted, or an expected event was missing.
  * `errorName` and `errorArgs` hold the decoded Verora custom error when the revert could be decoded.
  */
 export class TransactionError extends VeroraError {
@@ -38,8 +56,9 @@ export class TransactionError extends VeroraError {
     message: string,
     readonly errorName?: string,
     readonly errorArgs?: readonly unknown[],
+    options?: ErrorOptions,
   ) {
-    super(message);
+    super(message, options);
   }
 }
 
@@ -65,6 +84,16 @@ export class QueryTimeoutError extends VeroraError {
 
 /** Encrypting or decrypting a payload failed */
 export class EncryptionError extends VeroraError {}
+
+/**
+ * An encrypted response is bound to a different chain, QueryConsumer, query, or agent than the one it was
+ * read for, e.g. an agent submitted a ciphertext copied from another query. Never show its content.
+ */
+export class EncryptionContextMismatchError extends EncryptionError {
+  constructor() {
+    super('Encrypted response is bound to a different query, agent, chain, or QueryConsumer');
+  }
+}
 
 /** An agent protocol request or response is malformed */
 export class AgentProtocolError extends VeroraError {}

@@ -1,12 +1,14 @@
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { createPublicClient, createWalletClient, http, verifyMessage } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
 import { parseSiweMessage } from 'viem/siwe';
 import { describe, expect, it, vi } from 'vitest';
-import { VeroraApi } from '../api';
+import { DEFAULT_API_TIMEOUT_MS, VeroraApi } from '../api';
 import { VeroraClient } from '../client';
 import { parseDeployment } from '../deployment';
-import { ApiError, ConfigurationError, InvalidArgumentError, WalletNotConnectedError } from '../errors';
+import { ApiError, ApiTimeoutError, ConfigurationError, InvalidArgumentError, WalletNotConnectedError } from '../errors';
 
 const manifest = {
   chainId: 11155111,
@@ -130,5 +132,60 @@ describe('VeroraApi', () => {
     await api.signIn(walletClient, { domain: 'app.verora.test', uri: 'https://app.verora.test', chainId: 31337 });
     expect(api.isSignedIn).toBe(true);
     await expect(api.uploadMetadata({ name: 'a', description: 'b' })).resolves.toEqual({ id: '1', uri: 'u' });
+  });
+
+  it('aborts a request that gets no response in time with ApiTimeoutError', async () => {
+    const fetchMock = vi.fn(
+      (_url: string, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+        }),
+    );
+    const api = new VeroraApi('https://api.verora.test', fetchMock as unknown as typeof fetch, { timeoutMs: 30 });
+
+    const error: unknown = await api.getNetworkStats().catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ApiTimeoutError);
+    expect(error).toMatchObject({ path: '/queries/stats', timeoutMs: 30 });
+    expect((error as Error).message).toBe('Verora API request to /queries/stats timed out after 30 ms');
+  });
+
+  it('also times out a response whose body stalls after the headers', async () => {
+    // A real server and the real fetch: headers and part of the body arrive, the rest never does
+    const server = createServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.write('{"data":');
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    try {
+      const api = new VeroraApi(`http://127.0.0.1:${port}`, undefined, { timeoutMs: 100 });
+      await expect(api.listAgents()).rejects.toBeInstanceOf(ApiTimeoutError);
+    } finally {
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
+  it('applies a default timeout and leaves other network failures as they are', async () => {
+    const failure = new TypeError('fetch failed');
+    let signal: AbortSignal | null | undefined;
+    const fetchMock = vi.fn((_url: string, init?: RequestInit) => {
+      signal = init?.signal;
+      return Promise.reject(failure);
+    });
+    const api = new VeroraApi('https://api.verora.test', fetchMock as unknown as typeof fetch);
+
+    await expect(api.getNetworkStats()).rejects.toBe(failure);
+    expect(signal).toBeInstanceOf(AbortSignal);
+    expect(DEFAULT_API_TIMEOUT_MS).toBe(30_000);
+  });
+
+  it('rejects an invalid timeout, also when configured through VeroraClient', () => {
+    expect(() => new VeroraApi('https://api.verora.test', undefined, { timeoutMs: 0 })).toThrow(ConfigurationError);
+    expect(() => new VeroraApi('https://api.verora.test', undefined, { timeoutMs: 1.5 })).toThrow(ConfigurationError);
+    const publicClient = createPublicClient({ chain: foundry, transport: http('http://127.0.0.1:1') });
+    expect(
+      () => new VeroraClient({ publicClient, contracts: parseDeployment(manifest), apiUrl: 'https://api.verora.test', apiTimeoutMs: -1 }),
+    ).toThrow(ConfigurationError);
   });
 });

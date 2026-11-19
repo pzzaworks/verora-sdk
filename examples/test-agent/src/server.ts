@@ -19,6 +19,7 @@ import {
   signAgentResponse,
   verifyAgentQueryRequest,
   agentRegistryAbi,
+  type AgentQueryRequest,
 } from 'verora-sdk';
 import { createPublicClient, http, isAddressEqual, type Address, type Hex } from 'viem';
 import { buildAnswer } from './answers.js';
@@ -72,11 +73,15 @@ async function agentOwner(agentId: Hex): Promise<Address> {
   return info.owner;
 }
 
-/** Produces the response bytes: the canned answer, sealed for the requester when the query is encrypted */
-function respond(agent: TestAgent, queryType: string, queryData: Hex, queryId: Hex, createdAt: bigint): Hex {
-  if (queryType === ENCRYPTED_QUERY_TYPE) {
+/**
+ * Produces the response bytes: the canned answer, sealed for the requester when the query is encrypted.
+ * An encrypted answer is bound to the verified request's chain, QueryConsumer, query, and agent.
+ */
+function respond(agent: TestAgent, request: AgentQueryRequest, createdAt: bigint): Hex {
+  const { queryId, queryData } = request;
+  if (request.queryType === ENCRYPTED_QUERY_TYPE) {
     const { prompt, replyPublicKey } = decryptQuery(queryData, agent.encryption.secretKey);
-    return encryptResponse(buildAnswer({ queryId, prompt, createdAt }), replyPublicKey);
+    return encryptResponse(buildAnswer({ queryId, prompt, createdAt }), replyPublicKey, request);
   }
   return encodeText(buildAnswer({ queryId, prompt: decodeText(queryData), createdAt }));
 }
@@ -149,7 +154,7 @@ app.post('/:slug/query', async (req: Request<{ slug: string }>, res: Response) =
       return;
     }
 
-    const responseData = respond(agent, request.queryType, request.queryData, request.queryId, query.createdAt);
+    const responseData = respond(agent, request, query.createdAt);
     const signed = await signAgentResponse({ signer: agent.owner, request, responseData });
     log('info', 'Answered query', { agent: agent.slug, queryId: request.queryId, agentId: request.agentId });
     res.json(signed);

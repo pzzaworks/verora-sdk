@@ -1,6 +1,6 @@
 import { isAddress, isHex, type Address, type Hex, type WalletClient } from 'viem';
 import { createSiweMessage } from 'viem/siwe';
-import { ApiError, ConfigurationError, InvalidArgumentError, WalletNotConnectedError } from './errors';
+import { ApiError, ApiTimeoutError, ConfigurationError, InvalidArgumentError, WalletNotConnectedError } from './errors';
 
 export interface Paginated<T> {
   data: T[];
@@ -136,17 +136,33 @@ export interface SignInOptions {
 
 type QueryValue = string | number | undefined;
 
+/** Default per-request timeout of `VeroraApi`, in milliseconds */
+export const DEFAULT_API_TIMEOUT_MS = 30_000;
+
+export interface VeroraApiOptions {
+  /**
+   * Milliseconds a request may take, from sending it to reading the whole body (default
+   * `DEFAULT_API_TIMEOUT_MS`). A request that takes longer is aborted and throws `ApiTimeoutError`.
+   */
+  timeoutMs?: number;
+}
+
 /** Client for the Verora REST API (indexer reads, SIWE sessions, metadata hosting) */
 export class VeroraApi {
   private readonly baseUrl: string;
+  private readonly timeoutMs: number;
   private sessionToken: string | null = null;
 
   constructor(
     baseUrl: string,
     private readonly fetchImpl: typeof fetch = globalThis.fetch.bind(globalThis),
+    options: VeroraApiOptions = {},
   ) {
     if (!baseUrl) throw new ConfigurationError('apiUrl is required');
+    const { timeoutMs = DEFAULT_API_TIMEOUT_MS } = options;
+    if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0) throw new ConfigurationError('API timeoutMs must be a positive whole number of milliseconds');
     this.baseUrl = baseUrl.replace(/\/+$/, '');
+    this.timeoutMs = timeoutMs;
   }
 
   get isSignedIn(): boolean {
@@ -228,12 +244,23 @@ export class VeroraApi {
       headers.authorization = `Bearer ${this.sessionToken}`;
     }
 
-    const response = await this.fetchImpl(`${this.baseUrl}${path}`, {
-      method,
-      headers,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-    });
-    const payload = parseBody(await response.text());
+    // One deadline for the whole exchange: the signal also aborts a body that stalls after the headers
+    const signal = AbortSignal.timeout(this.timeoutMs);
+    let response: Response;
+    let text: string;
+    try {
+      response = await this.fetchImpl(`${this.baseUrl}${path}`, {
+        method,
+        headers,
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+        signal,
+      });
+      text = await response.text();
+    } catch (error) {
+      if (signal.aborted) throw new ApiTimeoutError(path, this.timeoutMs);
+      throw error;
+    }
+    const payload = parseBody(text);
 
     if (!response.ok) throw new ApiError(response.status, errorMessage(payload) ?? (response.statusText || `HTTP ${response.status}`));
     if (payload === INVALID_JSON) throw new ApiError(response.status, 'API returned a non-JSON response');

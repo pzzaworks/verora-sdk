@@ -115,7 +115,7 @@ const onChainQuery: OnChainQuery = {
 };
 
 /** A public client whose JSON-RPC answers come from a local handler, so the contract read is exercised end to end */
-function chainWith(query: OnChainQuery | 'missing', rpcChainId = sepolia.id) {
+function chainWith(query: OnChainQuery | 'missing', rpcChainId: number = sepolia.id) {
   return createPublicClient({
     chain: sepolia,
     transport: custom({
