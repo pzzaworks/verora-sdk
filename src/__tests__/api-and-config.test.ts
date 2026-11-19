@@ -37,6 +37,16 @@ describe('parseDeployment', () => {
     expect(() => parseDeployment({ ...manifest, chainId: -1 })).toThrow(ConfigurationError);
     expect(() => parseDeployment(null)).toThrow(ConfigurationError);
   });
+
+  it('rejects missing, non-numeric, and zero chain IDs instead of coercing them', () => {
+    // Number(null) is 0 and Number(true) is 1, so these used to pass as chain 0 and block 1
+    expect(() => parseDeployment({ ...manifest, chainId: null })).toThrow(ConfigurationError);
+    expect(() => parseDeployment({ ...manifest, chainId: 0 })).toThrow(ConfigurationError);
+    expect(() => parseDeployment({ ...manifest, chainId: '' })).toThrow(ConfigurationError);
+    expect(() => parseDeployment({ ...manifest, startBlock: true })).toThrow(ConfigurationError);
+    expect(() => parseDeployment({ ...manifest, startBlock: 1.5 })).toThrow(ConfigurationError);
+    expect(parseDeployment({ ...manifest, chainId: '11155111', startBlock: 0 })).toMatchObject({ chainId: 11155111, startBlock: 0 });
+  });
 });
 
 describe('VeroraClient configuration', () => {

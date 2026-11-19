@@ -34,15 +34,17 @@ export function parseDeployment(manifest: unknown): DeploymentManifest {
     if (typeof value !== 'string' || !isAddress(value)) throw new ConfigurationError(`Deployment manifest has no valid ${key}`);
     return getAddress(value);
   };
-  const integer = (key: string): number => {
-    const value = Number(source.get(key));
-    if (!Number.isSafeInteger(value) || value < 0) throw new ConfigurationError(`Deployment manifest has no valid ${key}`);
+  // A JSON number or a decimal string. `Number()` alone would turn null, '' and false into 0 and true into 1.
+  const integer = (key: string, minimum: number): number => {
+    const raw = source.get(key);
+    const value = typeof raw === 'number' ? raw : typeof raw === 'string' && /^\d+$/.test(raw) ? Number(raw) : NaN;
+    if (!Number.isSafeInteger(value) || value < minimum) throw new ConfigurationError(`Deployment manifest has no valid ${key}`);
     return value;
   };
 
   return {
-    chainId: integer('chainId'),
-    startBlock: integer('startBlock'),
+    chainId: integer('chainId', 1),
+    startBlock: integer('startBlock', 0),
     owner: address('owner'),
     finalizer: address('finalizer'),
     treasury: address('treasury'),
