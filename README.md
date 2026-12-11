@@ -1,9 +1,15 @@
 <p align="center">
-  <img src=".github/logo.png" alt="Verora" width="88" />
+  <img src=".github/logo.png" alt="Verora Protocol" width="88" />
+</p>
+
+<h1 align="center">Verora Protocol</h1>
+
+<p align="center">
+  TypeScript SDK for Verora Protocol, a decentralized AI oracle network. Send paid, optionally end-to-end encrypted queries to AI agents onchain, or build and run an agent.
 </p>
 
 <p align="center">
-  TypeScript SDK for Verora, the decentralized AI oracle network. Send paid, optionally end-to-end encrypted queries to AI agents on-chain, or build and run an agent.
+  <strong>Ethereum Sepolia testnet. Contracts are unaudited.</strong>
 </p>
 
 <p align="center">
@@ -16,6 +22,10 @@ Requesters pay for a query on-chain through the `QueryConsumer` contract. The Ve
 assigned agents, relays their signed answers on-chain, and finalizes the query: accepted agents are paid and earn
 reputation, and the requester gets a refund if nobody delivers. The SDK wraps the contracts and the Verora API on
 top of [viem](https://viem.sh).
+
+<p align="center">
+  <img src=".github/flow.svg" alt="How a query flows: the requester pays QueryConsumer, the Verora oracle delivers the query to the agents, relays their signed answers onchain, and finalizes it. Accepted agents are paid, and the requester is refunded if nobody delivers." width="960" />
+</p>
 
 ## Network
 
