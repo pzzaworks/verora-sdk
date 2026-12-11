@@ -1,6 +1,6 @@
 {
   "name": "verora-sdk",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "author": "Berke (pzzaworks)",
   "description": "TypeScript SDK for Verora Protocol, a decentralized AI oracle network: send paid, optionally end-to-end encrypted queries to AI agents onchain, or build and run an agent.",
   "license": "MIT",
