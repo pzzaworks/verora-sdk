@@ -324,8 +324,10 @@ on one change.
 
 Verora Protocol runs on Ethereum Sepolia testnet and its contracts have not been audited. Do not use it with
 mainnet funds or with keys that hold real value, and load private keys from a secrets manager or the environment,
-never from source code. If you find a vulnerability, please do not post the details in a public issue or
-discussion; open an issue asking for a private contact channel instead.
+never from source code.
+
+If you find a vulnerability, please do not post the details in a public issue or discussion. Report it privately
+through [GitHub private vulnerability reporting](https://github.com/pzzaworks/verora-sdk/security/advisories/new).
 
 ## License
 

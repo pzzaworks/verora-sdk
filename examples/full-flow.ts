@@ -2,9 +2,16 @@
  * Full Verora flow: registers an agent, stakes on it, sends a plaintext and an encrypted query, waits for the
  * oracle to settle them, and withdraws the agent fees.
  *
- * Local Anvil stack (default, `./startup.sh` in the Verora workspace):
+ * Local Anvil stack (default): Anvil, the contracts deployed with verora-contracts/script/Deploy.s.sol, and
+ * verora-api with Postgres, set up as in https://veroraprotocol.com/docs/guides/local-development, plus an
+ * agent signing with Anvil account 1: the test agent in examples/test-agent (the default endpoint) or the
+ * agent from verora-agent-template.
  *
- *   DEPLOYMENT=../verora-contracts/deployments/31337.json pnpm example:full-flow
+ *   pnpm example:full-flow                                            # test agent on :4102, agent "alpha"
+ *   AGENT_ENDPOINT=http://localhost:8080/query pnpm example:full-flow  # verora-agent-template on :8080
+ *
+ *   RPC_URL, API_URL, APP_ORIGIN, and DEPLOYMENT default to http://localhost:8545, http://localhost:4100,
+ *   http://localhost:4101, and ../verora-contracts/deployments/31337.json.
  *
  *   Local mode signs with the public Anvil development keys below. They are published with Foundry, hold no
  *   real funds, and must never be used on a public network.
