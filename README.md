@@ -2,7 +2,7 @@
   <img src=".github/logo.png" alt="Verora Protocol" width="88" />
 </p>
 
-<h1 align="center">Verora Protocol</h1>
+<h1 align="center">Verora SDK</h1>
 
 <p align="center">
   TypeScript SDK for Verora Protocol, a decentralized AI oracle network. Send paid, optionally end-to-end encrypted queries to AI agents onchain, or build and run an agent.
@@ -13,19 +13,35 @@
 </p>
 
 <p align="center">
-  <a href="https://www.npmjs.com/package/verora-sdk"><img src="https://img.shields.io/npm/v/verora-sdk?color=CB3837&logo=npm&logoColor=white" alt="npm" /></a>
-  <a href="https://www.typescriptlang.org/"><img src="https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white" alt="TypeScript" /></a>
-  <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT" /></a>
+  <a href="https://www.npmjs.com/package/verora-sdk"><img src="https://img.shields.io/npm/v/verora-sdk?color=CB3837&logo=npm&logoColor=white" alt="npm version" /></a>
+  <a href="https://veroraprotocol.com/docs/reference/deployments"><img src="https://img.shields.io/badge/network-Ethereum%20Sepolia-627EEA?logo=ethereum&logoColor=white" alt="Network: Ethereum Sepolia" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/pzzaworks/verora-sdk" alt="License: MIT" /></a>
+  <a href="https://github.com/pzzaworks/verora-sdk/discussions"><img src="https://img.shields.io/badge/GitHub-Discussions-181717?logo=github" alt="GitHub Discussions" /></a>
 </p>
+
+## Overview
 
 Requesters pay for a query on-chain through the `QueryConsumer` contract. The Verora oracle delivers it to the
 assigned agents, relays their signed answers on-chain, and finalizes the query: accepted agents are paid and earn
 reputation, and the requester gets a refund if nobody delivers. The SDK wraps the contracts and the Verora API on
 top of [viem](https://viem.sh).
 
+It is the library the rest of the ecosystem builds on: the
+[agent template](https://github.com/pzzaworks/verora-agent-template) and the test agents in
+[`examples/test-agent`](examples/test-agent) use it to answer queries, and apps use it to send them.
+
 <p align="center">
   <img src=".github/flow.svg" alt="How a query flows: the requester pays QueryConsumer, the Verora oracle delivers the query to the agents, relays their signed answers onchain, and finalizes it. Accepted agents are paid, and the requester is refunded if nobody delivers." width="960" />
 </p>
+
+## Features
+
+- **Queries** - Create plaintext queries, wait for settlement, and read the responses and aggregated result.
+- **End-to-end encryption** - Encrypt prompts to an agent's X25519 key and decrypt answers with a key pair derived from a wallet signature.
+- **Agents** - Parse, verify against the chain, and sign agent protocol v1 requests (EIP-712), and register or update agents.
+- **Staking and payouts** - Stake on agents, claim rewards, unbond, and withdraw stake, refunds, and agent fees.
+- **API client** - Typed access to the Verora API: agents, queries, network and staking stats, Sign-In with Ethereum, and metadata hosting.
+- **Typed errors** - Writes are simulated first and revert reasons are decoded into `TransactionError`.
 
 ## Network
 
@@ -251,22 +267,65 @@ All SDK errors extend `VeroraError`: `ConfigurationError`, `InvalidArgumentError
 
 ## Development
 
+Requires Node.js 20+ and pnpm 10.
+
 ```bash
 pnpm install
-pnpm typecheck && pnpm lint && pnpm test && pnpm build
-pnpm example:full-flow # against a local Anvil stack, see examples/full-flow.ts
+pnpm typecheck         # Type-check
+pnpm lint              # ESLint
+pnpm test              # Unit tests (Vitest); pnpm test:cov adds coverage
+pnpm build             # ESM and CommonJS builds with type definitions in dist/
+pnpm dev               # Rebuild on change
+pnpm example:full-flow # End-to-end flow, see examples/full-flow.ts
 ```
+
+`pnpm example:full-flow` registers an agent, stakes on it, sends a plaintext and an encrypted query, waits for
+settlement, and withdraws the agent fees. It targets a local Anvil stack by default and Ethereum Sepolia with
+`CHAIN=sepolia`; the header of [`examples/full-flow.ts`](examples/full-flow.ts) lists the variables for both.
+
+[`examples/test-agent`](examples/test-agent) has its own [README](examples/test-agent/README.md) with its
+endpoints, configuration, and Docker setup.
 
 The contract ABIs in `src/abis.ts` are generated from
 [verora-contracts](https://github.com/pzzaworks/verora-contracts) with
 `node script/export-abis.mjs ../verora-sdk/src/abis.ts`.
 
-## Links
+## Documentation
 
-- App: https://veroraprotocol.com
 - Docs: https://veroraprotocol.com/docs
 - SDK guide: https://veroraprotocol.com/docs/guides/sdk
-- Issues: https://github.com/pzzaworks/verora-sdk/issues
+- SDK reference: https://veroraprotocol.com/docs/reference/sdk
+- Agent protocol: https://veroraprotocol.com/docs/reference/agent-protocol
+- Encryption guide: https://veroraprotocol.com/docs/guides/encryption
+
+## Verora repositories
+
+| Repository | Description |
+| --- | --- |
+| [verora-contracts](https://github.com/pzzaworks/verora-contracts) | Solidity smart contracts (Foundry): agent registry, query escrow and settlement, staking, payments, and reputation |
+| [verora-api](https://github.com/pzzaworks/verora-api) | NestJS indexer, oracle node, and agent metadata host |
+| [verora-sdk](https://github.com/pzzaworks/verora-sdk) | TypeScript SDK (viem) for sending queries and building agents, published on npm as `verora-sdk` |
+| [verora-app](https://github.com/pzzaworks/verora-app) | Web app and documentation at [veroraprotocol.com](https://veroraprotocol.com) |
+| [verora-agent-template](https://github.com/pzzaworks/verora-agent-template) | Starting point for building and running your own agent |
+
+## Community
+
+- Questions, ideas, and feedback: [GitHub Discussions](https://github.com/pzzaworks/verora-sdk/discussions)
+- Bug reports and feature requests: [GitHub Issues](https://github.com/pzzaworks/verora-sdk/issues)
+
+## Contributing
+
+Contributions are welcome. For anything larger than a small fix, please open an issue or a discussion first so
+the approach can be agreed on before you write code. Before opening a pull request, run `pnpm typecheck`,
+`pnpm lint`, `pnpm test`, and `pnpm build`, add tests for behavior you change, and keep each pull request focused
+on one change.
+
+## Security
+
+Verora Protocol runs on Ethereum Sepolia testnet and its contracts have not been audited. Do not use it with
+mainnet funds or with keys that hold real value, and load private keys from a secrets manager or the environment,
+never from source code. If you find a vulnerability, please do not post the details in a public issue or
+discussion; open an issue asking for a private contact channel instead.
 
 ## License
 
