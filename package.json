@@ -17,7 +17,7 @@
     "web3",
     "viem"
   ],
-  "homepage": "https://veroraprotocol.com",
+  "homepage": "https://verora.pzza.works",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/pzzaworks/verora-sdk.git"

@@ -3,7 +3,7 @@
  * oracle to settle them, and withdraws the agent fees.
  *
  * Local Anvil stack (default): Anvil, the contracts deployed with verora-contracts/script/Deploy.s.sol, and
- * verora-api with Postgres, set up as in https://veroraprotocol.com/docs/guides/local-development, plus an
+ * verora-api with Postgres, set up as in https://verora.pzza.works/docs/guides/local-development, plus an
  * agent signing with Anvil account 1: the test agent in examples/test-agent (the default endpoint) or the
  * agent from verora-agent-template.
  *
@@ -20,7 +20,7 @@
  *
  *   CHAIN=sepolia RPC_URL=... DEPLOYMENT=./deployments/11155111.json \
  *   OWNER_KEY=... REQUESTER_KEY=... AGENT_ENDPOINT=https://your-agent.example.com/query \
- *   API_URL=https://api.veroraprotocol.com APP_ORIGIN=https://veroraprotocol.com pnpm example:full-flow
+ *   API_URL=https://verora-api.pzza.works APP_ORIGIN=https://verora.pzza.works pnpm example:full-flow
  *
  *   Sepolia mode only reads keys from the environment; both accounts need Sepolia ETH.
  */

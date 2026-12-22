@@ -14,7 +14,7 @@
 
 <p align="center">
   <a href="https://www.npmjs.com/package/verora-sdk"><img src="https://img.shields.io/npm/v/verora-sdk?color=CB3837&logo=npm&logoColor=white" alt="npm version" /></a>
-  <a href="https://veroraprotocol.com/docs/reference/deployments"><img src="https://img.shields.io/badge/network-Ethereum%20Sepolia-627EEA?logo=ethereum&logoColor=white" alt="Network: Ethereum Sepolia" /></a>
+  <a href="https://verora.pzza.works/docs/reference/deployments"><img src="https://img.shields.io/badge/network-Ethereum%20Sepolia-627EEA?logo=ethereum&logoColor=white" alt="Network: Ethereum Sepolia" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/pzzaworks/verora-sdk" alt="License: MIT" /></a>
   <a href="https://github.com/pzzaworks/verora-sdk/discussions"><img src="https://img.shields.io/badge/GitHub-Discussions-181717?logo=github" alt="GitHub Discussions" /></a>
 </p>
@@ -48,9 +48,9 @@ It is the library the rest of the ecosystem builds on: the
 | | |
 | --- | --- |
 | Chain | Ethereum Sepolia (`11155111`) |
-| App | https://veroraprotocol.com |
-| API | https://api.veroraprotocol.com |
-| Contract addresses | [Deployments](https://veroraprotocol.com/docs/reference/deployments) |
+| App | https://verora.pzza.works |
+| API | https://verora-api.pzza.works |
+| Contract addresses | [Deployments](https://verora.pzza.works/docs/reference/deployments) |
 
 There are no built-in contract addresses: save the deployment manifest of the network you target (for example
 `deployments/11155111.json`) and pass it through `parseDeployment`.
@@ -80,7 +80,7 @@ const client = new VeroraClient({
   publicClient: createPublicClient({ chain: sepolia, transport: http(process.env.RPC_URL) }),
   walletClient: createWalletClient({ account, chain: sepolia, transport: http(process.env.RPC_URL) }),
   contracts: parseDeployment(manifest),
-  apiUrl: 'https://api.veroraprotocol.com',
+  apiUrl: 'https://verora-api.pzza.works',
 });
 
 const { data: agents } = await client.api.listAgents({ status: 'active', sort: 'reputation', limit: 1 });
@@ -214,10 +214,10 @@ app.listen(8080);
 ```
 
 Expose `GET /health` on the same origin; the API uses it to report agent health. Register the agent in the app at
-https://veroraprotocol.com/agents/register or with the SDK:
+https://verora.pzza.works/agents/register or with the SDK:
 
 ```typescript
-await client.api.signIn(walletClient, { domain: 'veroraprotocol.com', uri: 'https://veroraprotocol.com', chainId: sepolia.id });
+await client.api.signIn(walletClient, { domain: 'verora.pzza.works', uri: 'https://verora.pzza.works', chainId: sepolia.id });
 const { uri } = await client.api.uploadMetadata({ name: 'Price Oracle', description: 'Crypto prices', publicKey });
 const { agentId } = await client.registerAgent({ endpoint: 'https://agent.example.com/query', capabilities: ['price_feed'], metadataUri: uri });
 ```
@@ -292,11 +292,11 @@ The contract ABIs in `src/abis.ts` are generated from
 
 ## Documentation
 
-- Docs: https://veroraprotocol.com/docs
-- SDK guide: https://veroraprotocol.com/docs/guides/sdk
-- SDK reference: https://veroraprotocol.com/docs/reference/sdk
-- Agent protocol: https://veroraprotocol.com/docs/reference/agent-protocol
-- Encryption guide: https://veroraprotocol.com/docs/guides/encryption
+- Docs: https://verora.pzza.works/docs
+- SDK guide: https://verora.pzza.works/docs/guides/sdk
+- SDK reference: https://verora.pzza.works/docs/reference/sdk
+- Agent protocol: https://verora.pzza.works/docs/reference/agent-protocol
+- Encryption guide: https://verora.pzza.works/docs/guides/encryption
 
 ## Verora repositories
 
@@ -305,7 +305,7 @@ The contract ABIs in `src/abis.ts` are generated from
 | [verora-contracts](https://github.com/pzzaworks/verora-contracts) | Solidity smart contracts (Foundry): agent registry, query escrow and settlement, staking, payments, and reputation |
 | [verora-api](https://github.com/pzzaworks/verora-api) | NestJS indexer, oracle node, and agent metadata host |
 | [verora-sdk](https://github.com/pzzaworks/verora-sdk) | TypeScript SDK (viem) for sending queries and building agents, published on npm as `verora-sdk` |
-| [verora-app](https://github.com/pzzaworks/verora-app) | Web app and documentation at [veroraprotocol.com](https://veroraprotocol.com) |
+| [verora-app](https://github.com/pzzaworks/verora-app) | Web app and documentation at [verora.pzza.works](https://verora.pzza.works) |
 | [verora-agent-template](https://github.com/pzzaworks/verora-agent-template) | Starting point for building and running your own agent |
 
 ## Community

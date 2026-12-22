@@ -128,7 +128,7 @@ export interface MetadataInput {
 export interface SignInOptions {
   /** host[:port] of the app the user signs in to; must be in the API's SIWE_DOMAINS */
   domain: string;
-  /** origin URI of the app, e.g. https://veroraprotocol.com */
+  /** origin URI of the app, e.g. https://verora.pzza.works */
   uri: string;
   chainId: number;
   statement?: string;
